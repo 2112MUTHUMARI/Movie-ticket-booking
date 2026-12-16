@@ -145,8 +145,17 @@ function StorefrontApp() {
     };
   }, [showToast]);
 
+  const previousUidRef = useRef<string | null>(null);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      const nextUid = user?.uid || null;
+      if (previousUidRef.current && previousUidRef.current !== nextUid) {
+        setConfirmedBooking(null);
+        setPendingSeats([]);
+      }
+      previousUidRef.current = nextUid;
+
       setCurrentUser(user);
       setAuthReady(true);
       if (user) {
@@ -203,10 +212,12 @@ function StorefrontApp() {
     await signOut(auth);
     setCurrentUser(null);
     setUserAccount(null);
+    setConfirmedBooking(null);
+    setPendingSeats([]);
     setProfileMenuOpen(false);
     setMobileMenuOpen(false);
     showToast('Signed out successfully.');
-    if (route === 'profile' || route === 'wishlist') {
+    if (route === 'profile' || route === 'wishlist' || route === 'confirmation') {
       navigateTo('home');
     }
   }

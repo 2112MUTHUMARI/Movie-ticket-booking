@@ -11,7 +11,6 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  setDoc,
   Timestamp,
   updateDoc,
   where,
@@ -24,6 +23,25 @@ import type { Booking, Cinema, Movie, SeatLock, Show, UserAccount } from '../typ
 import { buildDefaultCatalog, type DefaultCatalogPayload } from '../data/defaultCatalog';
 import { generateFallbackReference, seatNumberToLabel } from '../utils/format';
 
+const inFlightUserSyncs = new Map<string, Promise<UserAccount>>();
+let inFlightCatalogSeed: Promise<boolean> | null = null;
+
+function resolveUserEmail(user: User): string {
+  const raw =
+    user.email ||
+    user.providerData?.find((p) => typeof p.email === 'string' && p.email.trim().length > 0)
+      ?.email ||
+    '';
+  return raw.trim().slice(0, 160);
+}
+
+function resolveUserDisplayName(user: User, email: string): string {
+  const cleanDisplay = typeof user.displayName === 'string' ? user.displayName.trim() : '';
+  const emailPrefix = email.includes('@') ? email.split('@')[0].trim() : '';
+  const candidate = cleanDisplay || emailPrefix || 'Movie Buff';
+  return candidate.slice(0, 80);
+}
+
 export async function fetchDefaultCatalogFromServer(): Promise<DefaultCatalogPayload> {
   try {
     const res = await fetch('/api/catalog/defaults');
@@ -31,7 +49,7 @@ export async function fetchDefaultCatalogFromServer(): Promise<DefaultCatalogPay
       return (await res.json()) as DefaultCatalogPayload;
     }
   } catch {
-    // Fallback below for static deployments (e.g. Vercel static hosting)
+    // Fallback below for static deployments
   }
   return buildDefaultCatalog();
 }
@@ -95,128 +113,159 @@ export async function loadPublicCatalog(): Promise<{
 }
 
 export async function ensureCatalogSeededInFirestore(uid: string): Promise<boolean> {
-  try {
-    const sentinelRef = doc(db, 'system', 'catalogV2');
-    const sentinelSnap = await getDoc(sentinelRef);
-    if (sentinelSnap.exists()) return false;
-
-    const defaults = await fetchDefaultCatalogFromServer();
-    const batch = writeBatch(db);
-
-    batch.set(sentinelRef, {
-      seeded: true,
-      seededBy: uid,
-      createdAt: serverTimestamp(),
-    });
-
-    for (const m of defaults.movies) {
-      batch.set(doc(db, 'movies', m.id), {
-        title: m.title.slice(0, 120),
-        language: m.language.slice(0, 40),
-        genre: m.genre.slice(0, 80),
-        rating: m.rating,
-        duration: m.duration.slice(0, 30),
-        certificate: m.certificate.slice(0, 10),
-        releaseDate: m.releaseDate.slice(0, 40),
-        availabilityStatus: m.availabilityStatus,
-        trending: Boolean(m.trending),
-        cast: m.cast.slice(0, 10),
-        synopsis: m.synopsis.slice(0, 600),
-        posterUrl: m.posterUrl.slice(0, 500),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    for (const c of defaults.cinemas) {
-      batch.set(doc(db, 'cinemas', c.id), {
-        name: c.name.slice(0, 120),
-        location: c.location.slice(0, 120),
-        screens: c.screens.slice(0, 12),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    for (const s of defaults.shows) {
-      batch.set(doc(db, 'shows', s.id), {
-        showCode: s.showCode.slice(0, 32),
-        movieId: s.movieId,
-        movieTitle: s.movieTitle.slice(0, 120),
-        cinemaId: s.cinemaId,
-        cinemaName: s.cinemaName.slice(0, 120),
-        cinemaLocation: s.cinemaLocation.slice(0, 120),
-        screen: s.screen.slice(0, 60),
-        showDateTime: Timestamp.fromDate(new Date(s.showDateTimeIso)),
-        capacity: s.capacity,
-        fareInr: s.fareInr,
-        bookedCount: 0,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    await batch.commit();
-    return true;
-  } catch (error) {
-    console.warn('Catalog seed notice:', error);
-    return false;
+  if (inFlightCatalogSeed) {
+    return inFlightCatalogSeed;
   }
+
+  inFlightCatalogSeed = (async () => {
+    try {
+      const sentinelRef = doc(db, 'system', 'catalogV2');
+      const sentinelSnap = await getDoc(sentinelRef);
+      if (sentinelSnap.exists()) return false;
+
+      const defaults = await fetchDefaultCatalogFromServer();
+      const batch = writeBatch(db);
+
+      batch.set(sentinelRef, {
+        seeded: true,
+        seededBy: uid,
+        createdAt: serverTimestamp(),
+      });
+
+      for (const m of defaults.movies) {
+        batch.set(doc(db, 'movies', m.id), {
+          title: m.title.slice(0, 120),
+          language: m.language.slice(0, 40),
+          genre: m.genre.slice(0, 80),
+          rating: m.rating,
+          duration: m.duration.slice(0, 30),
+          certificate: m.certificate.slice(0, 10),
+          releaseDate: m.releaseDate.slice(0, 40),
+          availabilityStatus: m.availabilityStatus,
+          trending: Boolean(m.trending),
+          cast: m.cast.slice(0, 10),
+          synopsis: m.synopsis.slice(0, 600),
+          posterUrl: m.posterUrl.slice(0, 500),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      for (const c of defaults.cinemas) {
+        batch.set(doc(db, 'cinemas', c.id), {
+          name: c.name.slice(0, 120),
+          location: c.location.slice(0, 120),
+          screens: c.screens.slice(0, 12),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      for (const s of defaults.shows) {
+        batch.set(doc(db, 'shows', s.id), {
+          showCode: s.showCode.slice(0, 32),
+          movieId: s.movieId,
+          movieTitle: s.movieTitle.slice(0, 120),
+          cinemaId: s.cinemaId,
+          cinemaName: s.cinemaName.slice(0, 120),
+          cinemaLocation: s.cinemaLocation.slice(0, 120),
+          screen: s.screen.slice(0, 60),
+          showDateTime: Timestamp.fromDate(new Date(s.showDateTimeIso)),
+          capacity: s.capacity,
+          fareInr: s.fareInr,
+          bookedCount: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      await batch.commit();
+      return true;
+    } catch (error) {
+      console.warn('Catalog seed notice:', error);
+      return false;
+    } finally {
+      inFlightCatalogSeed = null;
+    }
+  })();
+
+  return inFlightCatalogSeed;
 }
 
 export async function syncUserAccount(user: User): Promise<UserAccount> {
-  const userRef = doc(db, 'users', user.uid);
-  const fallbackName = (user.displayName || user.email?.split('@')[0] || 'Movie Buff')
-    .trim()
-    .slice(0, 80);
-  const email = (user.email || '').trim().slice(0, 160);
-  const photoUrl = user.photoURL ? user.photoURL.slice(0, 500) : undefined;
-
-  try {
-    const snap = await getDoc(userRef);
-    if (!snap.exists()) {
-      const payload: Record<string, unknown> = {
-        uid: user.uid,
-        email,
-        displayName: fallbackName || 'Movie Buff',
-        wishlistIds: [],
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      if (photoUrl) payload.photoUrl = photoUrl;
-      await setDoc(userRef, payload);
-    } else {
-      const existing = snap.data() as Record<string, unknown>;
-      const existingWishlist = Array.isArray(existing.wishlistIds)
-        ? (existing.wishlistIds as unknown[])
-            .filter((id): id is string => typeof id === 'string' && id.length > 0)
-            .slice(0, 50)
-        : [];
-      const existingName =
-        typeof existing.displayName === 'string' && existing.displayName.trim().length > 0
-          ? existing.displayName.trim().slice(0, 80)
-          : fallbackName;
-
-      const updates: Record<string, unknown> = {
-        displayName: user.displayName ? user.displayName.trim().slice(0, 80) : existingName,
-        wishlistIds: existingWishlist,
-        updatedAt: serverTimestamp(),
-      };
-      if (photoUrl) {
-        updates.photoUrl = photoUrl;
-      } else if ('photoUrl' in existing && typeof existing.photoUrl !== 'string') {
-        updates.photoUrl = deleteField();
-      }
-      if ('role' in existing) {
-        updates.role = deleteField();
-      }
-      await updateDoc(userRef, updates);
-    }
-    const fresh = await getDoc(userRef);
-    return fresh.data() as UserAccount;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
+  const existingPromise = inFlightUserSyncs.get(user.uid);
+  if (existingPromise) {
+    return existingPromise;
   }
+
+  const syncPromise = (async (): Promise<UserAccount> => {
+    const userRef = doc(db, 'users', user.uid);
+    const email = resolveUserEmail(user);
+    const displayName = resolveUserDisplayName(user, email);
+    const photoUrl =
+      typeof user.photoURL === 'string' && user.photoURL.trim().length > 0
+        ? user.photoURL.trim().slice(0, 500)
+        : undefined;
+
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(userRef);
+        if (!snap.exists()) {
+          const payload: Record<string, unknown> = {
+            uid: user.uid,
+            email,
+            displayName,
+            wishlistIds: [],
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          };
+          if (photoUrl) payload.photoUrl = photoUrl;
+          tx.set(userRef, payload);
+        } else {
+          const existing = snap.data() as Record<string, unknown>;
+          const existingWishlist = Array.isArray(existing.wishlistIds)
+            ? (existing.wishlistIds as unknown[])
+                .filter((id): id is string => typeof id === 'string' && id.length > 0)
+                .slice(0, 50)
+            : [];
+          const existingName =
+            typeof existing.displayName === 'string' && existing.displayName.trim().length > 0
+              ? existing.displayName.trim().slice(0, 80)
+              : displayName;
+
+          const nextDisplayName =
+            typeof user.displayName === 'string' && user.displayName.trim().length > 0
+              ? user.displayName.trim().slice(0, 80)
+              : existingName;
+
+          const updates: Record<string, unknown> = {
+            displayName: nextDisplayName,
+            wishlistIds: existingWishlist,
+            updatedAt: serverTimestamp(),
+          };
+          if (photoUrl) {
+            updates.photoUrl = photoUrl;
+          } else if ('photoUrl' in existing && typeof existing.photoUrl !== 'string') {
+            updates.photoUrl = deleteField();
+          }
+          if ('role' in existing) {
+            updates.role = deleteField();
+          }
+          tx.update(userRef, updates);
+        }
+      });
+
+      const fresh = await getDoc(userRef);
+      return fresh.data() as UserAccount;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
+    } finally {
+      inFlightUserSyncs.delete(user.uid);
+    }
+  })();
+
+  inFlightUserSyncs.set(user.uid, syncPromise);
+  return syncPromise;
 }
 
 export async function updateCustomerProfile(uid: string, displayName: string): Promise<UserAccount> {
@@ -325,12 +374,25 @@ export async function bookSeatsAtomic(params: {
   seatNumbers: number[];
   user: User;
 }): Promise<Booking> {
+  const activeUser = auth.currentUser;
+  if (!activeUser || activeUser.uid !== params.user.uid) {
+    throw new Error('Your session changed. Please sign in again to complete booking.');
+  }
+
   const uniqueSeats = Array.from(new Set(params.seatNumbers)).sort((a, b) => a - b);
   if (uniqueSeats.length === 0 || uniqueSeats.length > 10) {
     throw new Error('Please select between 1 and 10 seats.');
   }
 
-  await ensureCatalogSeededInFirestore(params.user.uid);
+  // Ensure customer profile and catalog exist before transaction
+  await syncUserAccount(activeUser);
+  await ensureCatalogSeededInFirestore(activeUser.uid);
+
+  const userEmail = resolveUserEmail(activeUser);
+  if (userEmail.length < 3) {
+    throw new Error('Your authenticated account must have a valid email address to book tickets.');
+  }
+  const userName = resolveUserDisplayName(activeUser, userEmail);
 
   const bookingReference = await fetchUniqueBookingReference();
   const bookingRef = doc(collection(db, 'bookings'));
@@ -374,7 +436,7 @@ export async function bookSeatsAtomic(params: {
           seatNumber: seatNum,
           status: 'BOOKED',
           bookingId: bookingRef.id,
-          lockedBy: params.user.uid,
+          lockedBy: activeUser.uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -382,11 +444,9 @@ export async function bookSeatsAtomic(params: {
 
       tx.set(bookingRef, {
         bookingReference,
-        userId: params.user.uid,
-        userEmail: (params.user.email || '').trim().slice(0, 160),
-        userName: (params.user.displayName || params.user.email?.split('@')[0] || 'Movie Buff')
-          .trim()
-          .slice(0, 80),
+        userId: activeUser.uid,
+        userEmail,
+        userName,
         showId: params.show.id,
         movieId: params.movie.id,
         movieTitle: liveShow.movieTitle.slice(0, 120),
@@ -436,6 +496,11 @@ export async function listMyBookings(uid: string): Promise<Booking[]> {
 }
 
 export async function cancelBookingAtomic(bookingId: string): Promise<Booking> {
+  const activeUser = auth.currentUser;
+  if (!activeUser) {
+    throw new Error('Please sign in to cancel your booking.');
+  }
+
   const bookingRef = doc(db, 'bookings', bookingId);
 
   try {
@@ -445,6 +510,9 @@ export async function cancelBookingAtomic(bookingId: string): Promise<Booking> {
         throw new Error('Booking not found.');
       }
       const booking = bookingSnap.data() as Omit<Booking, 'id'>;
+      if (booking.userId !== activeUser.uid) {
+        throw new Error('You can only cancel your own bookings.');
+      }
       if (booking.status === 'CANCELLED') {
         throw new Error('Booking is already cancelled.');
       }
@@ -463,7 +531,7 @@ export async function cancelBookingAtomic(bookingId: string): Promise<Booking> {
       const seatRefs = booking.seatNumbers.map((num) =>
         doc(db, 'seats', `${booking.showId}__${num}`)
       );
-      await Promise.all(seatRefs.map((ref) => tx.get(ref)));
+      const seatSnaps = await Promise.all(seatRefs.map((ref) => tx.get(ref)));
 
       tx.update(bookingRef, {
         status: 'CANCELLED',
@@ -471,8 +539,10 @@ export async function cancelBookingAtomic(bookingId: string): Promise<Booking> {
         updatedAt: serverTimestamp(),
       });
 
-      for (const ref of seatRefs) {
-        tx.delete(ref);
+      for (let i = 0; i < seatRefs.length; i++) {
+        if (seatSnaps[i].exists()) {
+          tx.delete(seatRefs[i]);
+        }
       }
 
       tx.update(showRef, {

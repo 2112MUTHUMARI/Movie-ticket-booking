@@ -39,6 +39,8 @@ export const SeatSelectionPage: React.FC<SeatSelectionPageProps> = ({
   const [loadingSeats, setLoadingSeats] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const selectedSeatsRef = React.useRef<number[]>(selectedSeats);
+  selectedSeatsRef.current = selectedSeats;
 
   useEffect(() => {
     setLoadingSeats(true);
@@ -49,8 +51,9 @@ export const SeatSelectionPage: React.FC<SeatSelectionPageProps> = ({
         setLocks(liveLocks);
         setLoadingSeats(false);
         const occupied = new Set(liveLocks.map((l) => l.seatNumber));
-        const pruned = selectedSeats.filter((s) => !occupied.has(s));
-        if (pruned.length !== selectedSeats.length) {
+        const currentSelected = selectedSeatsRef.current;
+        const pruned = currentSelected.filter((s) => !occupied.has(s));
+        if (pruned.length !== currentSelected.length) {
           onSelectedSeatsChange(pruned);
         }
       },

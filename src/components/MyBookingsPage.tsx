@@ -39,10 +39,10 @@ export const MyBookingsPage: React.FC<MyBookingsPageProps> = ({
   }
 
   useEffect(() => {
+    setBookings([]);
+    setError(null);
     if (currentUser) {
       void loadBookings(currentUser.uid);
-    } else {
-      setBookings([]);
     }
   }, [currentUser?.uid]);
 

@@ -56,13 +56,13 @@ async function requireFirebaseAuth(req: AuthenticatedRequest, res: Response, nex
   }
   try {
     const decoded = await getAuth().verifyIdToken(token);
-    if (!decoded.uid || !decoded.email) {
+    if (!decoded.uid) {
       res.status(403).json({ error: 'Authenticated customer account is required.' });
       return;
     }
     req.authUser = {
       uid: decoded.uid,
-      email: decoded.email,
+      email: decoded.email || '',
     };
     next();
   } catch {
