@@ -1,0 +1,161 @@
+{
+  "entities": {
+    "CatalogSentinel": {
+      "title": "CatalogSentinel",
+      "description": "One-time sentinel marking initial public movie catalog seed completion.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seededBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "seededBy", "createdAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Customer user account profile and movie wishlist.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "wishlistIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "wishlistIds", "createdAt", "updatedAt"]
+    },
+    "Movie": {
+      "title": "Movie",
+      "description": "Public movie entry with cast, language, genre, rating, release date, and availability.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "language": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "genre": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rating": { "type": "number" },
+        "duration": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "certificate": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "releaseDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "availabilityStatus": { "type": "string", "enum": ["NOW_SHOWING", "COMING_SOON"] },
+        "trending": { "type": "boolean" },
+        "cast": { "type": "array" },
+        "synopsis": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "posterUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "language", "genre", "rating", "duration", "certificate", "releaseDate", "availabilityStatus", "trending", "cast", "synopsis", "posterUrl", "createdAt", "updatedAt"]
+    },
+    "Cinema": {
+      "title": "Cinema",
+      "description": "Public cinema venue and auditorium list.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "screens": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "location", "screens", "createdAt", "updatedAt"]
+    },
+    "Show": {
+      "title": "Show",
+      "description": "Scheduled showtime for a movie at a cinema screen with capacity and INR fare.",
+      "type": "object",
+      "properties": {
+        "showCode": { "type": "string", "minLength": 3, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "movieId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "movieTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "cinemaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cinemaName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "cinemaLocation": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "screen": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "showDateTime": { "type": "string", "format": "date-time" },
+        "capacity": { "type": "integer" },
+        "fareInr": { "type": "number" },
+        "bookedCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["showCode", "movieId", "movieTitle", "cinemaId", "cinemaName", "cinemaLocation", "screen", "showDateTime", "capacity", "fareInr", "bookedCount", "createdAt", "updatedAt"]
+    },
+    "SeatLock": {
+      "title": "SeatLock",
+      "description": "Composite-keyed (showId__seatNumber) seat booking lock.",
+      "type": "object",
+      "properties": {
+        "compositeKey": { "type": "string", "minLength": 3, "maxLength": 160, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "showId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "seatNumber": { "type": "integer" },
+        "status": { "type": "string", "enum": ["BOOKED"] },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lockedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["compositeKey", "showId", "seatNumber", "status", "bookingId", "lockedBy", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Customer digital ticket booking with unique booking ID, selected seats, and INR total.",
+      "type": "object",
+      "properties": {
+        "bookingReference": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "showId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "movieId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "movieTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "posterUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "cinemaName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "cinemaLocation": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "screen": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "showDateTime": { "type": "string", "format": "date-time" },
+        "seatNumbers": { "type": "array" },
+        "seatLabels": { "type": "array" },
+        "ticketCount": { "type": "integer" },
+        "pricePerTicket": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["CONFIRMED", "CANCELLED"] },
+        "cancelledAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingReference", "userId", "userEmail", "userName", "showId", "movieId", "movieTitle", "posterUrl", "cinemaName", "cinemaLocation", "screen", "showDateTime", "seatNumbers", "seatLabels", "ticketCount", "pricePerTicket", "totalAmount", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/system/{docId}": {
+      "schema": { "$ref": "#/entities/CatalogSentinel" },
+      "description": "One-time catalog seed sentinel."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Customer profiles and wishlists."
+    },
+    "/movies/{movieId}": {
+      "schema": { "$ref": "#/entities/Movie" },
+      "description": "Public movie catalog."
+    },
+    "/cinemas/{cinemaId}": {
+      "schema": { "$ref": "#/entities/Cinema" },
+      "description": "Public cinema venues."
+    },
+    "/shows/{showId}": {
+      "schema": { "$ref": "#/entities/Show" },
+      "description": "Public showtimes and capacities."
+    },
+    "/seats/{seatLockId}": {
+      "schema": { "$ref": "#/entities/SeatLock" },
+      "description": "Public seat occupancy locks (showId__seatNumber, zero PII)."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Private customer bookings."
+    }
+  }
+}

@@ -1,0 +1,318 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function catalogSentinelPath() {
+      return /databases/$(database)/documents/system/catalogV2;
+    }
+
+    function isCatalogSeeded() {
+      return exists(catalogSentinelPath());
+    }
+
+    function isValidCatalogSentinel(data) {
+      return data.keys().hasAll(['seeded', 'seededBy', 'createdAt'])
+        && data.keys().hasOnly(['seeded', 'seededBy', 'createdAt'])
+        && data.seeded == true
+        && data.seededBy is string
+        && data.seededBy == request.auth.uid
+        && isValidId(data.seededBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'wishlistIds', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoUrl', 'wishlistIds', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.wishlistIds is list
+        && data.wishlistIds.size() <= 50
+        && (data.wishlistIds.size() == 0 || data.wishlistIds[0] is string)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMovie(data) {
+      return data.keys().hasAll(['title', 'language', 'genre', 'rating', 'duration', 'certificate', 'releaseDate', 'availabilityStatus', 'trending', 'cast', 'synopsis', 'posterUrl', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'language', 'genre', 'rating', 'duration', 'certificate', 'releaseDate', 'availabilityStatus', 'trending', 'cast', 'synopsis', 'posterUrl', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.language is string && data.language.size() >= 1 && data.language.size() <= 40
+        && data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 80
+        && (data.rating is int || data.rating is float) && data.rating >= 0 && data.rating <= 10
+        && data.duration is string && data.duration.size() >= 1 && data.duration.size() <= 30
+        && data.certificate is string && data.certificate.size() >= 1 && data.certificate.size() <= 10
+        && data.releaseDate is string && data.releaseDate.size() >= 4 && data.releaseDate.size() <= 40
+        && data.availabilityStatus in ['NOW_SHOWING', 'COMING_SOON']
+        && data.trending is bool
+        && data.cast is list && data.cast.size() >= 1 && data.cast.size() <= 10 && data.cast[0] is string
+        && data.synopsis is string && data.synopsis.size() >= 1 && data.synopsis.size() <= 600
+        && data.posterUrl is string && data.posterUrl.size() >= 1 && data.posterUrl.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCinema(data) {
+      return data.keys().hasAll(['name', 'location', 'screens', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'location', 'screens', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+        && data.screens is list && data.screens.size() >= 1 && data.screens.size() <= 12
+        && data.screens[0] is string
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShow(data) {
+      return data.keys().hasAll(['showCode', 'movieId', 'movieTitle', 'cinemaId', 'cinemaName', 'cinemaLocation', 'screen', 'showDateTime', 'capacity', 'fareInr', 'bookedCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['showCode', 'movieId', 'movieTitle', 'cinemaId', 'cinemaName', 'cinemaLocation', 'screen', 'showDateTime', 'capacity', 'fareInr', 'bookedCount', 'createdAt', 'updatedAt'])
+        && data.showCode is string && data.showCode.size() >= 3 && data.showCode.size() <= 32 && data.showCode.matches('^[A-Z0-9\\-]+$')
+        && data.movieId is string && isValidId(data.movieId)
+        && data.movieTitle is string && data.movieTitle.size() >= 1 && data.movieTitle.size() <= 120
+        && data.cinemaId is string && isValidId(data.cinemaId)
+        && data.cinemaName is string && data.cinemaName.size() >= 1 && data.cinemaName.size() <= 120
+        && data.cinemaLocation is string && data.cinemaLocation.size() >= 1 && data.cinemaLocation.size() <= 120
+        && data.screen is string && data.screen.size() >= 1 && data.screen.size() <= 60
+        && data.showDateTime is timestamp
+        && data.capacity is int && data.capacity >= 1 && data.capacity <= 200
+        && (data.fareInr is int || data.fareInr is float) && data.fareInr > 0 && data.fareInr <= 10000
+        && data.bookedCount is int && data.bookedCount >= 0 && data.bookedCount <= data.capacity
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeatLock(data, seatLockId) {
+      return data.keys().hasAll(['compositeKey', 'showId', 'seatNumber', 'status', 'bookingId', 'lockedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['compositeKey', 'showId', 'seatNumber', 'status', 'bookingId', 'lockedBy', 'createdAt', 'updatedAt'])
+        && data.compositeKey is string
+        && data.compositeKey == seatLockId
+        && isValidId(data.compositeKey)
+        && data.showId is string && isValidId(data.showId)
+        && data.seatNumber is int && data.seatNumber >= 1 && data.seatNumber <= 200
+        && data.compositeKey == (data.showId + '__' + string(data.seatNumber))
+        && data.status == 'BOOKED'
+        && data.bookingId is string && isValidId(data.bookingId)
+        && data.lockedBy is string && data.lockedBy == request.auth.uid && isValidId(data.lockedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll(['bookingReference', 'userId', 'userEmail', 'userName', 'showId', 'movieId', 'movieTitle', 'posterUrl', 'cinemaName', 'cinemaLocation', 'screen', 'showDateTime', 'seatNumbers', 'seatLabels', 'ticketCount', 'pricePerTicket', 'totalAmount', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['bookingReference', 'userId', 'userEmail', 'userName', 'showId', 'movieId', 'movieTitle', 'posterUrl', 'cinemaName', 'cinemaLocation', 'screen', 'showDateTime', 'seatNumbers', 'seatLabels', 'ticketCount', 'pricePerTicket', 'totalAmount', 'status', 'cancelledAt', 'createdAt', 'updatedAt'])
+        && data.bookingReference is string && data.bookingReference.size() >= 4 && data.bookingReference.size() <= 32 && data.bookingReference.matches('^[A-Z0-9\\-]+$')
+        && data.userId is string && isValidId(data.userId)
+        && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80
+        && data.showId is string && isValidId(data.showId)
+        && data.movieId is string && isValidId(data.movieId)
+        && data.movieTitle is string && data.movieTitle.size() >= 1 && data.movieTitle.size() <= 120
+        && data.posterUrl is string && data.posterUrl.size() >= 1 && data.posterUrl.size() <= 500
+        && data.cinemaName is string && data.cinemaName.size() >= 1 && data.cinemaName.size() <= 120
+        && data.cinemaLocation is string && data.cinemaLocation.size() >= 1 && data.cinemaLocation.size() <= 120
+        && data.screen is string && data.screen.size() >= 1 && data.screen.size() <= 60
+        && data.showDateTime is timestamp
+        && data.seatNumbers is list && data.seatNumbers.size() >= 1 && data.seatNumbers.size() <= 10 && data.seatNumbers[0] is int
+        && data.seatLabels is list && data.seatLabels.size() == data.seatNumbers.size() && data.seatLabels[0] is string
+        && data.ticketCount is int && data.ticketCount == data.seatNumbers.size() && data.ticketCount >= 1 && data.ticketCount <= 10
+        && (data.pricePerTicket is int || data.pricePerTicket is float) && data.pricePerTicket > 0 && data.pricePerTicket <= 10000
+        && (data.totalAmount is int || data.totalAmount is float) && data.totalAmount > 0 && data.totalAmount <= 100000
+        && data.status in ['CONFIRMED', 'CANCELLED']
+        && (!('cancelledAt' in data) || data.cancelledAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 1. Catalog Seed Sentinel (one-time)
+    match /system/{docId} {
+      allow get: if docId == 'catalogV2';
+      allow list: if false;
+      allow create: if isSignedIn()
+        && docId == 'catalogV2'
+        && isValidCatalogSentinel(incoming())
+        && incoming().createdAt == request.time
+        && !isCatalogSeeded();
+      allow update, delete: if false;
+    }
+
+    // 2. Customer User Profiles & Wishlist
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUser(incoming(), userId)
+        && incoming().email.lower() == request.auth.token.email.lower()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && !('role' in incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'wishlistIds', 'updatedAt', 'role']);
+      allow delete: if false;
+    }
+
+    // 3. Public Movie Catalog (One-time initial materialization)
+    match /movies/{movieId} {
+      allow get, list: if true;
+      allow create, update: if isSignedIn()
+        && isValidId(movieId)
+        && isValidMovie(incoming())
+        && incoming().updatedAt == request.time
+        && !isCatalogSeeded()
+        && existsAfter(catalogSentinelPath());
+      allow delete: if false;
+    }
+
+    // 4. Public Cinemas (One-time initial materialization)
+    match /cinemas/{cinemaId} {
+      allow get, list: if true;
+      allow create, update: if isSignedIn()
+        && isValidId(cinemaId)
+        && isValidCinema(incoming())
+        && incoming().updatedAt == request.time
+        && !isCatalogSeeded()
+        && existsAfter(catalogSentinelPath());
+      allow delete: if false;
+    }
+
+    // 5. Public Showtimes
+    match /shows/{showId} {
+      allow get, list: if true;
+      allow create: if isSignedIn()
+        && isValidId(showId)
+        && isValidShow(incoming())
+        && incoming().bookedCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !isCatalogSeeded()
+        && existsAfter(catalogSentinelPath());
+      allow update: if isSignedIn()
+        && isValidId(showId)
+        && isValidShow(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          // One-time catalog seed update
+          (
+            !isCatalogSeeded()
+            && existsAfter(catalogSentinelPath())
+          )
+          ||
+          // Booking increments bookedCount
+          (
+            incoming().createdAt == existing().createdAt
+            && incoming().bookedCount > existing().bookedCount
+            && incoming().bookedCount <= existing().capacity
+            && request.time < existing().showDateTime
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bookedCount', 'updatedAt'])
+          )
+          ||
+          // Cancellation decrements bookedCount
+          (
+            incoming().createdAt == existing().createdAt
+            && incoming().bookedCount < existing().bookedCount
+            && incoming().bookedCount >= 0
+            && request.time < existing().showDateTime
+            && incoming().diff(existing()).affectedKeys().hasOnly(['bookedCount', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 6. Composite-Keyed Seat Locks (showId__seatNumber, zero PII)
+    match /seats/{seatLockId} {
+      allow get, list: if true;
+      allow create: if isSignedIn()
+        && isValidId(seatLockId)
+        && isValidSeatLock(incoming(), seatLockId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/shows/$(incoming().showId))
+        && incoming().seatNumber <= get(/databases/$(database)/documents/shows/$(incoming().showId)).data.capacity
+        && request.time < get(/databases/$(database)/documents/shows/$(incoming().showId)).data.showDateTime
+        && existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && getAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.status == 'CONFIRMED'
+        && getAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.userId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.showId == incoming().showId;
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && isValidId(seatLockId)
+        && existing().lockedBy == request.auth.uid
+        && exists(/databases/$(database)/documents/shows/$(existing().showId))
+        && request.time < get(/databases/$(database)/documents/shows/$(existing().showId)).data.showDateTime
+        && getAfter(/databases/$(database)/documents/bookings/$(existing().bookingId)).data.status == 'CANCELLED';
+    }
+
+    // 7. Customer Bookings (Strict Ownership)
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'CONFIRMED'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && !('cancelledAt' in incoming())
+        && exists(/databases/$(database)/documents/shows/$(incoming().showId))
+        && request.time < get(/databases/$(database)/documents/shows/$(incoming().showId)).data.showDateTime
+        && incoming().pricePerTicket == get(/databases/$(database)/documents/shows/$(incoming().showId)).data.fareInr
+        && incoming().totalAmount == incoming().pricePerTicket * incoming().ticketCount
+        && existsAfter(/databases/$(database)/documents/seats/$(incoming().showId + '__' + string(incoming().seatNumbers[0])))
+        && getAfter(/databases/$(database)/documents/seats/$(incoming().showId + '__' + string(incoming().seatNumbers[0]))).data.bookingId == bookingId
+        && getAfter(/databases/$(database)/documents/shows/$(incoming().showId)).data.bookedCount == get(/databases/$(database)/documents/shows/$(incoming().showId)).data.bookedCount + incoming().ticketCount;
+      allow update: if isSignedIn()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && existing().status == 'CONFIRMED'
+        && incoming().status == 'CANCELLED'
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().cancelledAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledAt', 'updatedAt'])
+        && exists(/databases/$(database)/documents/shows/$(existing().showId))
+        && request.time < get(/databases/$(database)/documents/shows/$(existing().showId)).data.showDateTime
+        && !existsAfter(/databases/$(database)/documents/seats/$(existing().showId + '__' + string(existing().seatNumbers[0])))
+        && getAfter(/databases/$(database)/documents/shows/$(existing().showId)).data.bookedCount == get(/databases/$(database)/documents/shows/$(existing().showId)).data.bookedCount - existing().ticketCount;
+      allow delete: if false;
+    }
+  }
+}

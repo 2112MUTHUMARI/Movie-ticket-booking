@@ -1,0 +1,6 @@
+{
+  "name": "Kaveri Box Office",
+  "description": "Cinema counter ticket booking, real-time seat occupancy tracking, and show management platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
