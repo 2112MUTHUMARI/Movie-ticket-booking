@@ -171,6 +171,8 @@ service cloud.firestore {
         && isValidId(userId)
         && userId == request.auth.uid
         && isValidUser(incoming(), userId)
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
         && incoming().email.lower() == request.auth.token.email.lower()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -179,7 +181,7 @@ service cloud.firestore {
         && request.auth.uid == userId
         && isValidUser(incoming(), userId)
         && incoming().uid == existing().uid
-        && incoming().email == existing().email
+        && incoming().email.lower() == existing().email.lower()
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && !('role' in incoming())

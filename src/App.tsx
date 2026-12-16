@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { getRedirectResult, onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   CheckCircle2,
   ChevronDown,
@@ -11,7 +11,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import { AuthPage } from './components/AuthPage';
+import { AuthPage, formatAuthError } from './components/AuthPage';
 import { BookingConfirmationPage } from './components/BookingConfirmationPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HomePage } from './components/HomePage';
@@ -29,6 +29,15 @@ import {
 } from './services/cinemaService';
 import type { AppRoute, Booking, Cinema, Movie, Show, UserAccount } from './types';
 
+const AUTH_RETURN_STATE_KEY = 'mtb_auth_return_state';
+
+interface StoredReturnState {
+  route: AppRoute;
+  movieId: string | null;
+  showId: string | null;
+  seats: number[];
+}
+
 function StorefrontApp() {
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -37,6 +46,7 @@ function StorefrontApp() {
   const [route, setRoute] = useState<AppRoute>('home');
   const [returnRouteAfterAuth, setReturnRouteAfterAuth] = useState<AppRoute>('home');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [authRedirectError, setAuthRedirectError] = useState<string | null>(null);
 
   const [movies, setMovies] = useState<Movie[]>([]);
   const [cinemas, setCinemas] = useState<Cinema[]>([]);
@@ -96,11 +106,51 @@ function StorefrontApp() {
     void refreshCatalog();
   }, [refreshCatalog]);
 
+  // Handle Google Redirect Sign-In fallback (when popup is blocked on Vercel/mobile)
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth)
+      .then((result) => {
+        if (!active || !result) return;
+        const raw = sessionStorage.getItem(AUTH_RETURN_STATE_KEY);
+        if (raw) {
+          sessionStorage.removeItem(AUTH_RETURN_STATE_KEY);
+          try {
+            const parsed = JSON.parse(raw) as StoredReturnState;
+            if (parsed.movieId) setSelectedMovieId(parsed.movieId);
+            if (Array.isArray(parsed.seats)) setPendingSeats(parsed.seats);
+            if (parsed.showId) {
+              setShows((latestShows) => {
+                const match = latestShows.find((s) => s.id === parsed.showId);
+                if (match) setSelectedShow(match);
+                return latestShows;
+              });
+            }
+            setRoute(parsed.route || 'home');
+          } catch {
+            setRoute('home');
+          }
+        }
+        showToast(
+          `Welcome, ${result.user.displayName || result.user.email?.split('@')[0] || 'Movie Buff'}!`
+        );
+      })
+      .catch((err) => {
+        if (!active) return;
+        setAuthRedirectError(formatAuthError(err));
+        setRoute('auth');
+      });
+    return () => {
+      active = false;
+    };
+  }, [showToast]);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       setCurrentUser(user);
       setAuthReady(true);
       if (user) {
+        setAuthRedirectError(null);
         try {
           const account = await syncUserAccount(user);
           setUserAccount(account);
@@ -108,8 +158,8 @@ function StorefrontApp() {
           if (seeded) {
             await refreshCatalog();
           }
-        } catch {
-          // Non-blocking sync
+        } catch (err) {
+          console.warn('Account sync notice:', err);
         }
       } else {
         setUserAccount(null);
@@ -117,6 +167,13 @@ function StorefrontApp() {
     });
     return unsubscribe;
   }, [refreshCatalog]);
+
+  // Ensure authenticated users on the auth route redirect automatically
+  useEffect(() => {
+    if (authReady && currentUser && route === 'auth') {
+      setRoute(returnRouteAfterAuth || 'home');
+    }
+  }, [authReady, currentUser, route, returnRouteAfterAuth]);
 
   function navigateTo(target: AppRoute): void {
     setProfileMenuOpen(false);
@@ -128,7 +185,18 @@ function StorefrontApp() {
   function openAuthScreen(returnTo: AppRoute = 'home', notice?: string): void {
     setReturnRouteAfterAuth(returnTo);
     setAuthNotice(notice || null);
+    setAuthRedirectError(null);
     navigateTo('auth');
+  }
+
+  function persistReturnStateBeforeRedirect(): void {
+    const payload: StoredReturnState = {
+      route: returnRouteAfterAuth,
+      movieId: selectedMovieId,
+      showId: selectedShow?.id || null,
+      seats: pendingSeats,
+    };
+    sessionStorage.setItem(AUTH_RETURN_STATE_KEY, JSON.stringify(payload));
   }
 
   async function handleSignOut(): Promise<void> {
@@ -178,7 +246,6 @@ function StorefrontApp() {
       {/* Responsive Navigation Bar */}
       <header className="sticky top-0 z-40 bg-[#070B14]/95 backdrop-blur border-b border-slate-800/80 print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          {/* Logo */}
           <button
             type="button"
             onClick={() => navigateTo('home')}
@@ -190,7 +257,6 @@ function StorefrontApp() {
             <span>MOVIE TICKET BOOKING</span>
           </button>
 
-          {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-300">
             <button
               type="button"
@@ -228,7 +294,6 @@ function StorefrontApp() {
             </button>
           </nav>
 
-          {/* Right Profile Dropdown / Sign In + Mobile Menu Toggle */}
           <div className="flex items-center gap-3 shrink-0">
             {!authReady ? (
               <span className="text-xs text-slate-500">...</span>
@@ -321,7 +386,6 @@ function StorefrontApp() {
           </div>
         </div>
 
-        {/* Mobile Navigation Drawer */}
         {mobileMenuOpen && (
           <div className="md:hidden border-t border-slate-800 bg-[#0C1322] px-4 py-3 space-y-2 text-sm">
             <button
@@ -358,7 +422,6 @@ function StorefrontApp() {
         )}
       </header>
 
-      {/* Booking & Action Notification Toast */}
       {toastMessage && (
         <div className="fixed bottom-5 right-5 z-50 max-w-sm bg-[#0C1322] border border-emerald-500/60 text-white px-4 py-3.5 rounded-xl shadow-2xl flex items-start gap-3 print:hidden">
           <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
@@ -374,7 +437,6 @@ function StorefrontApp() {
         </div>
       )}
 
-      {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
         {catalogError && (
           <div className="mb-6 p-4 rounded-xl bg-red-950/60 border border-red-800/70 text-sm text-red-200 flex items-center justify-between gap-4">
@@ -507,17 +569,22 @@ function StorefrontApp() {
         {route === 'auth' && (
           <AuthPage
             redirectNotice={authNotice}
+            externalError={authRedirectError}
+            onBeforeRedirect={persistReturnStateBeforeRedirect}
             onAuthSuccess={(user) => {
               setCurrentUser(user);
+              setAuthRedirectError(null);
               showToast(`Welcome, ${user.displayName || user.email?.split('@')[0] || 'Movie Buff'}!`);
               navigateTo(returnRouteAfterAuth);
             }}
-            onCancel={() => navigateTo('home')}
+            onCancel={() => {
+              setAuthRedirectError(null);
+              navigateTo('home');
+            }}
           />
         )}
       </main>
 
-      {/* Footer */}
       <footer className="border-t border-slate-800/80 py-8 mt-12 print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
           <span>© 2026 Movie Ticket Booking. Online Cinema Ticketing.</span>

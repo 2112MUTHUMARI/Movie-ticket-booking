@@ -1,40 +1,37 @@
 // Security TDD Specification Test Suite for Firestore Rules
-// Verifies the Dirty Dozen payloads against DRAFT_firestore.rules / firestore.rules
+// Verifies customer-only security invariants against firestore.rules
 
-export const DIRTY_DOZEN_CASES = [
+export const SECURITY_RULE_CASES = [
   {
-    name: 'Duplicate Admin Bootstrap',
-    path: 'system/bootstrap',
+    name: 'Duplicate Catalog Seed Overwrite',
+    path: 'system/catalogV2',
     operation: 'create',
     expected: 'PERMISSION_DENIED',
   },
   {
-    name: 'Self-Assigned Admin Profile after bootstrap',
-    path: 'users/attacker_uid',
+    name: 'Shadow Role Injection on User Registration',
+    path: 'users/customer_uid',
     operation: 'create',
     payload: { role: 'ADMIN' },
     expected: 'PERMISSION_DENIED',
   },
   {
-    name: 'Counter Role Escalation',
-    path: 'users/counter_uid',
-    operation: 'update',
-    payload: { role: 'ADMIN' },
-    expected: 'PERMISSION_DENIED',
-  },
-  {
-    name: 'Unverified Email Spoof',
-    path: 'shows/show_1',
+    name: 'Cross-User Profile Read',
+    path: 'users/other_customer_uid',
     operation: 'get',
-    auth: { email_verified: false },
     expected: 'PERMISSION_DENIED',
   },
   {
-    name: 'Counter Creating Show',
-    path: 'shows/show_99',
-    operation: 'create',
-    role: 'COUNTER',
+    name: 'Cross-User Booking List Without UID Filter',
+    path: 'bookings',
+    operation: 'list',
     expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: 'Public Seat Map Read Allowed Without Admin',
+    path: 'seats',
+    operation: 'list',
+    expected: 'ALLOW',
   },
   {
     name: 'Double Seat Booking',
@@ -75,7 +72,7 @@ export const DIRTY_DOZEN_CASES = [
     expected: 'PERMISSION_DENIED',
   },
   {
-    name: 'Shadow Field Injection',
+    name: 'Shadow Field Injection on Booking',
     path: 'bookings/bk_shadow',
     operation: 'create',
     payload: { discountOverride: 0 },

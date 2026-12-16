@@ -3,25 +3,33 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   updateProfile,
   type User,
 } from 'firebase/auth';
 import { ArrowLeft, Film, Lock, Mail, User as UserIcon } from 'lucide-react';
 import { auth, googleProvider } from '../firebase';
+import { syncUserAccount } from '../services/cinemaService';
 
 interface AuthPageProps {
   initialMode?: 'login' | 'register';
   redirectNotice?: string | null;
+  externalError?: string | null;
+  onBeforeRedirect?: () => void;
   onAuthSuccess: (user: User) => void;
   onCancel: () => void;
 }
 
-function formatAuthError(err: unknown): string {
+export function formatAuthError(err: unknown): string {
   const code =
     typeof err === 'object' && err !== null && 'code' in err
       ? String((err as { code?: unknown }).code)
       : '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
   switch (code) {
+    case 'auth/unauthorized-domain':
+      return `Domain "${host}" is not authorized in Firebase Authentication. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`;
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
@@ -33,11 +41,18 @@ function formatAuthError(err: unknown): string {
     case 'auth/invalid-email':
       return 'Please enter a valid email address.';
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in is not enabled in Firebase Authentication yet. You can continue with Google Sign-In or enable Email/Password in Firebase Console.';
+      return 'This sign-in provider is not enabled in Firebase Authentication yet. Enable Email/Password or Google under Firebase Console → Authentication → Sign-in method.';
+    case 'auth/popup-blocked':
+      return 'Sign-in popup was blocked by your browser. Redirecting to Google Sign-In...';
     case 'auth/popup-closed-by-user':
-      return 'Google sign-in popup was closed before completion.';
+    case 'auth/cancelled-popup-request':
+      return 'Google sign-in popup was closed before completing sign-in.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account already exists with this email using a different sign-in method. Please sign in with your original method.';
+    case 'auth/network-request-failed':
+      return 'Network error while contacting Firebase Authentication. Please check your internet connection and try again.';
     case 'auth/too-many-requests':
-      return 'Too many failed attempts. Please wait a moment and try again.';
+      return 'Too many attempts. Please wait a moment and try again.';
     default:
       return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
   }
@@ -46,6 +61,8 @@ function formatAuthError(err: unknown): string {
 export const AuthPage: React.FC<AuthPageProps> = ({
   initialMode = 'login',
   redirectNotice,
+  externalError,
+  onBeforeRedirect,
   onAuthSuccess,
   onCancel,
 }) => {
@@ -55,7 +72,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(externalError || null);
 
   async function handleEmailSubmit(e: React.FormEvent): Promise<void> {
     e.preventDefault();
@@ -77,9 +94,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({
         }
         const cred = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
         await updateProfile(cred.user, { displayName: cleanName.slice(0, 80) });
+        await syncUserAccount(cred.user).catch(() => undefined);
         onAuthSuccess(cred.user);
       } else {
         const cred = await signInWithEmailAndPassword(auth, trimmedEmail, password);
+        await syncUserAccount(cred.user).catch(() => undefined);
         onAuthSuccess(cred.user);
       }
     } catch (err) {
@@ -94,13 +113,25 @@ export const AuthPage: React.FC<AuthPageProps> = ({
     setGoogleBusy(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
+      await syncUserAccount(cred.user).catch(() => undefined);
       onAuthSuccess(cred.user);
     } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/popup-blocked') {
+        onBeforeRedirect?.();
+        await signInWithRedirect(auth, googleProvider);
+        return;
+      }
       setError(formatAuthError(err));
     } finally {
       setGoogleBusy(false);
     }
   }
+
+  const activeError = error || externalError;
 
   return (
     <div className="max-w-md mx-auto py-4 space-y-6">
@@ -127,7 +158,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           </p>
         </div>
 
-        {/* Mode Switch */}
         <div className="grid grid-cols-2 p-1 bg-[#070B14] border border-slate-800 rounded-xl">
           <button
             type="button"
@@ -155,13 +185,12 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           </button>
         </div>
 
-        {error && (
+        {activeError && (
           <div className="p-3.5 rounded-xl bg-red-950/60 border border-red-800/70 text-xs text-red-200 leading-relaxed">
-            {error}
+            {activeError}
           </div>
         )}
 
-        {/* Google Sign-In */}
         <button
           type="button"
           disabled={googleBusy || submitting}
@@ -197,7 +226,6 @@ export const AuthPage: React.FC<AuthPageProps> = ({
           <div className="border-t border-slate-800 w-full" />
         </div>
 
-        {/* Email & Password Form */}
         <form onSubmit={(e) => void handleEmailSubmit(e)} className="space-y-4">
           {mode === 'register' && (
             <div>

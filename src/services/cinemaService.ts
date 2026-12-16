@@ -21,33 +21,19 @@ import {
 import { updateProfile, type User } from 'firebase/auth';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type { Booking, Cinema, Movie, SeatLock, Show, UserAccount } from '../types';
+import { buildDefaultCatalog, type DefaultCatalogPayload } from '../data/defaultCatalog';
 import { generateFallbackReference, seatNumberToLabel } from '../utils/format';
 
-interface DefaultCatalogPayload {
-  movies: Omit<Movie, 'createdAt' | 'updatedAt'>[];
-  cinemas: Omit<Cinema, 'createdAt' | 'updatedAt'>[];
-  shows: {
-    id: string;
-    showCode: string;
-    movieId: string;
-    movieTitle: string;
-    cinemaId: string;
-    cinemaName: string;
-    cinemaLocation: string;
-    screen: string;
-    showDateTimeIso: string;
-    capacity: number;
-    fareInr: number;
-    bookedCount: number;
-  }[];
-}
-
 export async function fetchDefaultCatalogFromServer(): Promise<DefaultCatalogPayload> {
-  const res = await fetch('/api/catalog/defaults');
-  if (!res.ok) {
-    throw new Error('Unable to load movie catalog defaults.');
+  try {
+    const res = await fetch('/api/catalog/defaults');
+    if (res.ok) {
+      return (await res.json()) as DefaultCatalogPayload;
+    }
+  } catch {
+    // Fallback below for static deployments (e.g. Vercel static hosting)
   }
-  return (await res.json()) as DefaultCatalogPayload;
+  return buildDefaultCatalog();
 }
 
 export async function loadPublicCatalog(): Promise<{
@@ -202,7 +188,9 @@ export async function syncUserAccount(user: User): Promise<UserAccount> {
     } else {
       const existing = snap.data() as Record<string, unknown>;
       const existingWishlist = Array.isArray(existing.wishlistIds)
-        ? (existing.wishlistIds as string[]).slice(0, 50)
+        ? (existing.wishlistIds as unknown[])
+            .filter((id): id is string => typeof id === 'string' && id.length > 0)
+            .slice(0, 50)
         : [];
       const existingName =
         typeof existing.displayName === 'string' && existing.displayName.trim().length > 0
@@ -214,7 +202,11 @@ export async function syncUserAccount(user: User): Promise<UserAccount> {
         wishlistIds: existingWishlist,
         updatedAt: serverTimestamp(),
       };
-      if (photoUrl) updates.photoUrl = photoUrl;
+      if (photoUrl) {
+        updates.photoUrl = photoUrl;
+      } else if ('photoUrl' in existing && typeof existing.photoUrl !== 'string') {
+        updates.photoUrl = deleteField();
+      }
       if ('role' in existing) {
         updates.role = deleteField();
       }
