@@ -24,6 +24,7 @@ import { auth } from './firebase';
 import {
   ensureCatalogSeededInFirestore,
   loadPublicCatalog,
+  rollForwardExpiredDemoShows,
   syncUserAccount,
   toggleWishlistMovie,
 } from './services/cinemaService';
@@ -56,6 +57,7 @@ function StorefrontApp() {
 
   const [selectedMovieId, setSelectedMovieId] = useState<string | null>(null);
   const [selectedShow, setSelectedShow] = useState<Show | null>(null);
+  const [pendingRestoreShowId, setPendingRestoreShowId] = useState<string | null>(null);
   const [pendingSeats, setPendingSeats] = useState<number[]>([]);
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
 
@@ -117,16 +119,14 @@ function StorefrontApp() {
           sessionStorage.removeItem(AUTH_RETURN_STATE_KEY);
           try {
             const parsed = JSON.parse(raw) as StoredReturnState;
+            const targetRoute = parsed.route && parsed.route !== 'auth' ? parsed.route : 'home';
             if (parsed.movieId) setSelectedMovieId(parsed.movieId);
             if (Array.isArray(parsed.seats)) setPendingSeats(parsed.seats);
             if (parsed.showId) {
-              setShows((latestShows) => {
-                const match = latestShows.find((s) => s.id === parsed.showId);
-                if (match) setSelectedShow(match);
-                return latestShows;
-              });
+              setPendingRestoreShowId(parsed.showId);
             }
-            setRoute(parsed.route || 'home');
+            setReturnRouteAfterAuth(targetRoute);
+            setRoute(targetRoute);
           } catch {
             setRoute('home');
           }
@@ -144,6 +144,16 @@ function StorefrontApp() {
       active = false;
     };
   }, [showToast]);
+
+  // Resolve selectedShow once catalog shows finish loading after redirect return
+  useEffect(() => {
+    if (!pendingRestoreShowId || shows.length === 0) return;
+    const match = shows.find((s) => s.id === pendingRestoreShowId);
+    if (match) {
+      setSelectedShow(match);
+    }
+    setPendingRestoreShowId(null);
+  }, [pendingRestoreShowId, shows]);
 
   const previousUidRef = useRef<string | null>(null);
 
@@ -177,10 +187,23 @@ function StorefrontApp() {
     return unsubscribe;
   }, [refreshCatalog]);
 
+  // Ensure demo schedule never becomes completely expired in Firestore
+  useEffect(() => {
+    if (!currentUser || loadingCatalog || shows.length === 0) return;
+    const nowMs = Date.now();
+    if (shows.some((s) => s.showDateTime.toMillis() > nowMs)) return;
+
+    void rollForwardExpiredDemoShows(currentUser.uid, shows).then((rolled) => {
+      if (rolled) {
+        void refreshCatalog();
+      }
+    });
+  }, [currentUser, loadingCatalog, shows, refreshCatalog]);
+
   // Ensure authenticated users on the auth route redirect automatically
   useEffect(() => {
     if (authReady && currentUser && route === 'auth') {
-      setRoute(returnRouteAfterAuth || 'home');
+      setRoute(returnRouteAfterAuth && returnRouteAfterAuth !== 'auth' ? returnRouteAfterAuth : 'home');
     }
   }, [authReady, currentUser, route, returnRouteAfterAuth]);
 
@@ -490,6 +513,12 @@ function StorefrontApp() {
               navigateTo('seats');
             }}
           />
+        )}
+
+        {route === 'seats' && (!selectedMovie || !selectedShow) && (pendingRestoreShowId || loadingCatalog) && (
+          <div className="bg-[#0C1322] border border-slate-800 rounded-2xl p-12 text-center text-sm text-slate-400">
+            Restoring your selected showtime...
+          </div>
         )}
 
         {route === 'seats' && selectedMovie && selectedShow && (

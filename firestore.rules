@@ -252,6 +252,15 @@ service cloud.firestore {
             && request.time < existing().showDateTime
             && incoming().diff(existing()).affectedKeys().hasOnly(['bookedCount', 'updatedAt'])
           )
+          ||
+          // Roll forward expired unbooked demo showtime
+          (
+            incoming().createdAt == existing().createdAt
+            && existing().bookedCount == 0
+            && request.time >= existing().showDateTime
+            && incoming().showDateTime > request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['showDateTime', 'updatedAt'])
+          )
         );
       allow delete: if false;
     }

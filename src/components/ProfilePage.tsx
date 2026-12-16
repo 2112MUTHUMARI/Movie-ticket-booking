@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { CheckCircle2, Heart, LogOut, Mail, Save, Ticket, User as UserIcon } from 'lucide-react';
 import { updateCustomerProfile } from '../services/cinemaService';
@@ -29,6 +29,12 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDisplayName(account?.displayName || currentUser?.displayName || '');
+    setSavedNotice(false);
+    setError(null);
+  }, [currentUser?.uid, account?.displayName, currentUser?.displayName]);
 
   if (!currentUser) {
     return (

@@ -8,19 +8,21 @@ import {
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
+const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+
 const resolvedConfig = {
   ...firebaseConfig,
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket,
+  apiKey: env?.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
+  authDomain: env?.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain,
+  projectId: env?.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+  appId: env?.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
+  storageBucket: env?.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket,
   messagingSenderId:
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId,
+    env?.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId,
 };
 
 const databaseId =
-  import.meta.env.VITE_FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId;
+  env?.VITE_FIREBASE_DATABASE_ID || firebaseConfig.firestoreDatabaseId;
 
 const app = initializeApp(resolvedConfig);
 export const db = getFirestore(app, databaseId);

@@ -368,6 +368,55 @@ async function fetchUniqueBookingReference(): Promise<string> {
   return generateFallbackReference();
 }
 
+let inFlightShowRollForward: Promise<boolean> | null = null;
+
+export async function rollForwardExpiredDemoShows(uid: string, currentShows: Show[]): Promise<boolean> {
+  if (!uid || currentShows.length === 0) return false;
+  const nowMs = Date.now();
+  const hasUpcoming = currentShows.some((s) => s.showDateTime.toMillis() > nowMs);
+  if (hasUpcoming) return false;
+
+  if (inFlightShowRollForward) return inFlightShowRollForward;
+
+  inFlightShowRollForward = (async () => {
+    try {
+      const unbookedShows = currentShows.filter((s) => s.bookedCount === 0);
+      if (unbookedShows.length === 0) return false;
+
+      const defaults = await fetchDefaultCatalogFromServer();
+      const defaultTimeById = new Map(
+        defaults.shows.map((s) => [s.id, Timestamp.fromDate(new Date(s.showDateTimeIso))])
+      );
+
+      const batch = writeBatch(db);
+      let updatedCount = 0;
+      const fallbackFuture = Timestamp.fromDate(new Date(nowMs + 4 * 3600 * 1000));
+
+      for (const show of unbookedShows) {
+        const nextTime = defaultTimeById.get(show.id) || fallbackFuture;
+        if (nextTime.toMillis() > nowMs) {
+          batch.update(doc(db, 'shows', show.id), {
+            showDateTime: nextTime,
+            updatedAt: serverTimestamp(),
+          });
+          updatedCount += 1;
+        }
+      }
+
+      if (updatedCount === 0) return false;
+      await batch.commit();
+      return true;
+    } catch (error) {
+      console.warn('Show schedule refresh notice:', error);
+      return false;
+    } finally {
+      inFlightShowRollForward = null;
+    }
+  })();
+
+  return inFlightShowRollForward;
+}
+
 export async function bookSeatsAtomic(params: {
   show: Show;
   movie: Movie;
@@ -408,6 +457,9 @@ export async function bookSeatsAtomic(params: {
 
       if (Date.now() >= liveShow.showDateTime.toDate().getTime()) {
         throw new Error('This showtime has already started.');
+      }
+      if (uniqueSeats.some((num) => !Number.isInteger(num) || num < 1 || num > liveShow.capacity)) {
+        throw new Error('One or more selected seats are invalid for this screen.');
       }
       if (liveShow.bookedCount + uniqueSeats.length > liveShow.capacity) {
         throw new Error('Not enough seats remaining for this show.');
